@@ -6,6 +6,7 @@ import { AuthPage } from './pages/AuthPage';
 import { ContactTrackPage } from './pages/ContactTrackPage';
 import { UserPortal } from './pages/UserPortal';
 import { VolunteerPortal } from './pages/VolunteerPortal';
+import { WelcomeFlow } from './pages/WelcomeFlow';
 import type { Role } from './lib/types';
 
 function ProtectedRoute({ roles, children }: { roles: Role[]; children: React.ReactNode }) {
@@ -28,7 +29,7 @@ function ProtectedRoute({ roles, children }: { roles: Role[]; children: React.Re
 function HomeRedirect() {
   const { user, loading } = useAuth();
   if (loading) return null;
-  if (!user) return <Navigate to="/auth" replace />;
+  if (!user) return <WelcomeFlow />;
   const dest = user.role === 'ADMIN' ? '/admin' : user.role === 'VOLUNTEER' ? '/volunteer' : '/app';
   return <Navigate to={dest} replace />;
 }
@@ -39,6 +40,7 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
+          <Route path="/welcome" element={<WelcomeFlow />} />
           <Route path="/auth" element={<AuthPage />} />
           <Route path="/track/:shareToken" element={<ContactTrackPage />} />
           <Route

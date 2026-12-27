@@ -374,7 +374,7 @@ export async function computeSafeRoutes(origin, dest, options = {}) {
             etaMinutes: c.etaMinutes,
             hourOfDay: hour,
             nearestZone: risk.nearestZoneName,
-        });
+        }, options.groqOverride);
         return {
             id: c.id,
             name: c.name,

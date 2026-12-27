@@ -1,7 +1,7 @@
 import { config } from '../config.js';
 import type { DetectionEventType, DetectionStatus } from '../types/domain.js';
 import { kinematicsClassifier, signalFusionEngine, type AcousticTelemetryVector, type KinematicsVector } from './engines.js';
-import { groqService } from './groqService.js';
+import { groqService, type GroqKeyOverride } from './groqService.js';
 
 export interface AudioSampleInput {
   rmsEnergy?: number;
@@ -80,7 +80,7 @@ export class AudioDetectionService {
     };
   }
 
-  async analyzeWithGroq(input: AudioSampleInput): Promise<DetectionInferenceResult> {
+  async analyzeWithGroq(input: AudioSampleInput, override?: GroqKeyOverride): Promise<DetectionInferenceResult> {
     const profile = input.preset ? AUDIO_CALIBRATION_PROFILES[input.preset] : null;
     const vector: AcousticTelemetryVector = profile
       ? profile.vector
@@ -92,7 +92,7 @@ export class AudioDetectionService {
         };
 
     const transcript = profile?.transcript ?? input.transcript ?? '';
-    const groqResult = transcript ? await groqService.classifyTranscript(transcript, vector) : null;
+    const groqResult = transcript ? await groqService.classifyTranscript(transcript, vector, override) : null;
     const fused = signalFusionEngine.evaluate({
       transcript,
       telemetryVector: vector,
@@ -107,7 +107,7 @@ export class AudioDetectionService {
         ...fused.telemetryVector,
         ...(transcript ? { transcript } : {}),
         rationale: fused.rationale,
-        engine: groqResult ? `groq:${config.ai.groqModel}` : signalFusionEngine.algorithmVersion,
+        engine: groqResult ? `groq:${override?.model?.trim() || config.ai.groqModel}` : signalFusionEngine.algorithmVersion,
       },
     };
   }
@@ -164,10 +164,11 @@ export class FallDetectionService {
 export async function transcribeAudioChunk(
   buffer: Buffer,
   mimeType = 'audio/wav',
-  language?: string
+  language?: string,
+  override?: GroqKeyOverride
 ): Promise<{ transcript: string; provider: string } | null> {
-  if (groqService.isConfigured() && (config.ai.audioProvider === 'groq' || config.ai.audioProvider === 'local-fusion')) {
-    const res = await groqService.transcribeAudioBuffer(buffer, mimeType, { language });
+  if (groqService.isConfigured(override) && (config.ai.audioProvider === 'groq' || config.ai.audioProvider === 'local-fusion')) {
+    const res = await groqService.transcribeAudioBuffer(buffer, mimeType, { language, override });
     if (res) return { transcript: res.transcript, provider: `groq:${res.model}` };
   }
 

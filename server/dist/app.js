@@ -45,6 +45,7 @@ export function createApp() {
             return callback(null, true);
         },
         credentials: true,
+        allowedHeaders: ['Content-Type', 'Authorization', 'x-groq-api-key', 'x-groq-model'],
     }));
     app.use(express.json({ limit: '2mb' }));
     app.use(express.urlencoded({ extended: false })); // Needed for Twilio form-encoded status webhooks

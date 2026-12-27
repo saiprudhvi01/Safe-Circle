@@ -7,10 +7,24 @@ import { getDb } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { audioDetectionService, fallDetectionService, transcribeAudioChunk } from '../services/aiDetectionService.js';
 import { logAudit } from '../services/auditService.js';
+import { groqService } from '../services/groqService.js';
 import { realtimeService } from '../services/realtimeService.js';
 import { redisService } from '../services/redisService.js';
 
 export const aiRouter = Router();
+
+function getGroqOverrideFromHeaders(req: { header: (name: string) => string | undefined }) {
+  const apiKey = req.header('x-groq-api-key')?.trim();
+  const model = req.header('x-groq-model')?.trim();
+  return apiKey || model ? { apiKey, model } : undefined;
+}
+
+// Public-safe key validator (lets the APK Settings screen verify the user's own Groq API key)
+aiRouter.post('/groq/verify', async (req, res) => {
+  const apiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey : req.header('x-groq-api-key') ?? '';
+  const result = await groqService.verifyKey(apiKey);
+  res.status(result.ok ? 200 : 400).json(result);
+});
 
 const audioUpload = multer({
   storage: multer.memoryStorage(),
@@ -99,7 +113,7 @@ aiRouter.post('/audio/analyze', async (req, res) => {
     }
   }
 
-  const result = await audioDetectionService.analyzeWithGroq(parsed.data);
+  const result = await audioDetectionService.analyzeWithGroq(parsed.data, getGroqOverrideFromHeaders(req));
   const stored = persistDetection(req.user!.id, result, parsed.data.sosAlertId);
   res.json({ detection: stored });
 });
@@ -123,20 +137,24 @@ aiRouter.post('/audio/stream', audioUpload.single('audio'), async (req, res) => 
     return;
   }
 
+  const groqOverride = getGroqOverrideFromHeaders(req);
   const language = typeof req.body?.language === 'string' ? req.body.language : 'en';
-  const stt = await transcribeAudioChunk(req.file.buffer, req.file.mimetype, language).catch(() => null);
+  const stt = await transcribeAudioChunk(req.file.buffer, req.file.mimetype, language, groqOverride).catch(() => null);
   const rmsEnergy = Number(req.body?.rmsEnergy ?? 0.2);
   const peakFrequencyHz = Number(req.body?.peakFrequencyHz ?? 400);
   const zeroCrossingRate = Number(req.body?.zeroCrossingRate ?? 0.08);
   const spectralFlux = Number(req.body?.spectralFlux ?? 0.2);
 
-  const result = await audioDetectionService.analyzeWithGroq({
-    transcript: stt?.transcript || undefined,
-    rmsEnergy,
-    peakFrequencyHz,
-    zeroCrossingRate,
-    spectralFlux,
-  });
+  const result = await audioDetectionService.analyzeWithGroq(
+    {
+      transcript: stt?.transcript || undefined,
+      rmsEnergy,
+      peakFrequencyHz,
+      zeroCrossingRate,
+      spectralFlux,
+    },
+    groqOverride
+  );
 
   if (stt) {
     result.features = { ...result.features, transcriptionProvider: stt.provider, transcript: stt.transcript };

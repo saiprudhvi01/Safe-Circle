@@ -1,14 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, Lock, Radio, Server, ShieldAlert, UserPlus, WifiOff } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, Lock, Radio, Server, Settings, ShieldAlert, UserPlus, WifiOff } from 'lucide-react';
+import { SettingsModal } from '../components/SettingsModal';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, checkServerHealth, getApiBase, getCustomServerUrl, setCustomServerUrl } from '../lib/api';
 
 export const AuthPage: React.FC = () => {
   const { login, register } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register'>(
+    searchParams.get('mode') === 'register' ? 'register' : 'login'
+  );
   const [role, setRole] = useState<'USER' | 'VOLUNTEER' | 'ADMIN'>('USER');
   const [hasAdmin, setHasAdmin] = useState(true);
   const [identifier, setIdentifier] = useState('');
@@ -21,6 +25,7 @@ export const AuthPage: React.FC = () => {
 
   const defaultOrigin = getCustomServerUrl() || (getApiBase().startsWith('http') ? new URL(getApiBase()).origin : '');
   const [showServerCfg, setShowServerCfg] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [serverUrlInput, setServerUrlInput] = useState(defaultOrigin);
   const [serverStatus, setServerStatus] = useState<{ state: 'checking' | 'online' | 'offline'; detail: string }>({
     state: 'checking',
@@ -97,15 +102,17 @@ export const AuthPage: React.FC = () => {
       {/* Hero Brand Section — compact & sleek on mobile, spacious on desktop */}
       <div className="lg:w-[50%] px-6 pt-8 pb-4 lg:p-14 flex flex-col justify-between lg:border-r lg:border-white/[0.06]">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <Link to="/welcome" className="flex items-center gap-3 group">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-500/30 to-pink-600/20 border border-rose-400/40 flex items-center justify-center shadow-lg shadow-rose-500/20">
               <ShieldAlert className="w-6 h-6 text-rose-400" />
             </div>
             <div>
-              <div className="font-extrabold text-lg tracking-tight text-white">SafeCircle AI</div>
+              <div className="font-extrabold text-lg tracking-tight text-white flex items-center gap-1.5">
+                SafeCircle AI <ArrowLeft className="w-3.5 h-3.5 text-slate-500 group-hover:text-sky-400 transition" />
+              </div>
               <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-400/90">Personal Safety OS</div>
             </div>
-          </div>
+          </Link>
 
           {/* Live Server Connectivity Pill */}
           <button
@@ -329,18 +336,20 @@ export const AuthPage: React.FC = () => {
               </button>
             </form>
 
-            <div className="lg:hidden text-center pt-1">
+            <div className="flex items-center justify-center gap-4 pt-1">
               <button
                 type="button"
-                onClick={() => setShowServerCfg((v) => !v)}
-                className="text-[11px] text-slate-500 hover:text-sky-400"
+                onClick={() => setSettingsOpen(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-400 hover:text-sky-300"
               >
-                {serverStatus.detail} · Tap to configure server
+                <Settings className="w-3.5 h-3.5" /> Settings (Groq API Key &amp; Server)
               </button>
             </div>
           </div>
         </div>
       </div>
+
+      <SettingsModal open={settingsOpen} onClose={() => { setSettingsOpen(false); pingServer(); }} />
     </div>
   );
 };

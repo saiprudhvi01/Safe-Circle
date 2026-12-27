@@ -159,6 +159,7 @@ export interface SosDetail {
     classificationLabel: string;
     confidence: number;
     modelVersion: string;
+    features?: Record<string, unknown>;
     isFalseAlarm: boolean;
     createdAt: string;
   }>;

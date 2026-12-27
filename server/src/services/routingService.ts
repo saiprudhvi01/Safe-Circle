@@ -3,7 +3,7 @@ import { getDb } from '../db/index.js';
 import type { RiskFactor, RiskLevel, RouteCandidate } from '../types/domain.js';
 import { estimateEtaMinutes, haversineKm } from '../utils/geo.js';
 import { routeOptimizer, spatialRiskEngine } from './engines.js';
-import { groqService } from './groqService.js';
+import { groqService, type GroqKeyOverride } from './groqService.js';
 
 export interface RiskZoneRow {
   id: string;
@@ -409,7 +409,7 @@ function buildOrthogonalPath(origin: { lat: number; lng: number }, dest: { lat: 
 export async function computeSafeRoutes(
   origin: { lat: number; lng: number },
   dest: { lat: number; lng: number },
-  options: { mode?: 'walking' | 'vehicle'; hour?: number } = {}
+  options: { mode?: 'walking' | 'vehicle'; hour?: number; groqOverride?: GroqKeyOverride } = {}
 ): Promise<{ provider: string; algorithmVersion: string; routes: RouteCandidate[] }> {
   const mode = options.mode ?? 'walking';
   const hour = options.hour ?? new Date().getHours();
@@ -459,15 +459,18 @@ export async function computeSafeRoutes(
   const evaluated: RouteCandidate[] = await Promise.all(
     rawCandidates.map(async (c) => {
       const risk = evaluateRouteRisk(c.pts, hour);
-      const groqAdvisory = await groqService.synthesizeRouteAdvisory({
-        routeName: c.name,
-        riskLevel: risk.riskLevel,
-        routeIndex: risk.routeIndex,
-        distanceKm: c.distanceKm,
-        etaMinutes: c.etaMinutes,
-        hourOfDay: hour,
-        nearestZone: risk.nearestZoneName,
-      });
+      const groqAdvisory = await groqService.synthesizeRouteAdvisory(
+        {
+          routeName: c.name,
+          riskLevel: risk.riskLevel,
+          routeIndex: risk.routeIndex,
+          distanceKm: c.distanceKm,
+          etaMinutes: c.etaMinutes,
+          hourOfDay: hour,
+          nearestZone: risk.nearestZoneName,
+        },
+        options.groqOverride
+      );
 
       return {
         id: c.id,

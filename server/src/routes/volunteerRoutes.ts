@@ -489,6 +489,39 @@ volunteerRouter.post('/requests/:sosId/accept', (req, res) => {
     shareToken: String(detail.shareToken),
   });
 
+  // Notify ALL active emergency contacts with the assigned volunteer's name, phone, and live location link
+  const volContacts = db
+    .prepare('SELECT id, name, phone, email, channel FROM emergency_contacts WHERE owner_user_id = ? AND is_active = 1')
+    .all(String(detail.userId)) as Array<{ id: string; name: string; phone: string; email: string; channel: 'PUSH' | 'SMS' | 'EMAIL' | 'IN_APP' | 'WHATSAPP' }>;
+
+  const volLocText =
+    detail.assignedVolunteer?.lat && detail.assignedVolunteer?.lng
+      ? `${req.user!.fullName} (${req.user!.phone}) · Live GPS: ${Number(detail.assignedVolunteer.lat).toFixed(5)}, ${Number(detail.assignedVolunteer.lng).toFixed(5)}`
+      : `${req.user!.fullName} (${req.user!.phone}) — live GPS streaming on tracker`;
+
+  for (const c of volContacts) {
+    const contactEmail = String(c.email ?? '').trim();
+    sendAlertNotification({
+      sosAlertId: req.params.sosId,
+      recipientType: 'CONTACT',
+      recipientId: c.id,
+      recipientLabel: contactEmail ? `${c.name} → ${contactEmail}` : c.name,
+      recipientPhone: c.phone,
+      recipientEmail: contactEmail,
+      channel: contactEmail ? 'EMAIL' : c.channel,
+      subject: `SafeCircle AI — Responder ${req.user!.fullName} Accepted SOS`,
+      summary: `Verified volunteer ${req.user!.fullName} accepted ${detail.userName}'s SOS and is now sharing live location on the tracker.`,
+      volunteerInfo: volLocText,
+      voiceTranscript: String(detail.voiceTranscript ?? '') || undefined,
+      triggeredAt: String(detail.triggeredAt),
+      shareToken: String(detail.shareToken),
+      latitude: Number(detail.latitude),
+      longitude: Number(detail.longitude),
+      addressLabel: String(detail.addressLabel ?? ''),
+      statusLabel: 'ACCEPTED',
+    });
+  }
+
   logAudit({
     actorUserId: req.user!.id,
     actorRole: req.user!.role,

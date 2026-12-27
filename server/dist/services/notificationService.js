@@ -100,6 +100,8 @@ function buildSosEmailContent(target) {
         target.summary,
         target.triggeredAt ? `Timestamp: ${new Date(target.triggeredAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST (${target.triggeredAt})` : '',
         target.voiceTranscript ? `Live Voice Transcript: "${target.voiceTranscript}"` : '',
+        target.fallTelemetry ? `Fall Sensor Telemetry: ${target.fallTelemetry}` : '',
+        target.volunteerInfo ? `Assigned Volunteer: ${target.volunteerInfo}` : '',
         target.addressLabel ? `Location: ${target.addressLabel}` : '',
         target.latitude !== undefined && target.longitude !== undefined ? `GPS: ${target.latitude.toFixed(6)}, ${target.longitude.toFixed(6)}` : '',
         trackUrl ? `Live Tracking Link: ${trackUrl}` : '',
@@ -113,6 +115,8 @@ function buildSosEmailContent(target) {
       <h2 style="color:#fb7185;margin:0 0 12px">${subject}</h2>
       <p style="font-size:15px;line-height:1.5;color:#e2e8f0">${target.summary}</p>
       ${target.voiceTranscript ? `<div style="background:#1e293b;border-left:3px solid #f43f5e;padding:10px 14px;border-radius:6px;margin:12px 0;font-size:14px;color:#fecdd3"><strong>Voice Transcript:</strong> "${target.voiceTranscript}"</div>` : ''}
+      ${target.fallTelemetry ? `<div style="background:#1e293b;border-left:3px solid #f59e0b;padding:10px 14px;border-radius:6px;margin:12px 0;font-size:13px;color:#fde68a"><strong>Fall Sensor Output:</strong> ${target.fallTelemetry}</div>` : ''}
+      ${target.volunteerInfo ? `<div style="background:#052e16;border-left:3px solid #10b981;padding:10px 14px;border-radius:6px;margin:12px 0;font-size:13px;color:#a7f3d0"><strong>Assigned Volunteer &amp; Live Location:</strong> ${target.volunteerInfo}</div>` : ''}
       ${target.triggeredAt ? `<p style="font-size:12px;color:#94a3b8"><strong>Time:</strong> ${new Date(target.triggeredAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</p>` : ''}
       ${target.addressLabel ? `<p style="font-size:13px;color:#cbd5e1"><strong>Location:</strong> ${target.addressLabel}</p>` : ''}
       ${target.latitude !== undefined && target.longitude !== undefined ? `<p style="font-size:13px;color:#cbd5e1"><strong>GPS:</strong> ${target.latitude.toFixed(6)}, ${target.longitude.toFixed(6)}</p>` : ''}

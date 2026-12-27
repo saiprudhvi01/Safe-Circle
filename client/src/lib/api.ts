@@ -4,6 +4,36 @@ const ACCESS_KEY = 'sc_access_token';
 const REFRESH_KEY = 'sc_refresh_token';
 const OFFLINE_QUEUE_KEY = 'sc_offline_queue';
 const SERVER_URL_KEY = 'sc_server_url';
+const GROQ_KEY_STORAGE = 'sc_groq_api_key';
+const GROQ_MODEL_STORAGE = 'sc_groq_model';
+
+export function getCustomGroqKey(): string {
+  try {
+    return (localStorage.getItem(GROQ_KEY_STORAGE) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function setCustomGroqKey(key: string): void {
+  const clean = key.trim();
+  if (!clean) localStorage.removeItem(GROQ_KEY_STORAGE);
+  else localStorage.setItem(GROQ_KEY_STORAGE, clean);
+}
+
+export function getCustomGroqModel(): string {
+  try {
+    return (localStorage.getItem(GROQ_MODEL_STORAGE) || '').trim() || 'openai/gpt-oss-20b';
+  } catch {
+    return 'openai/gpt-oss-20b';
+  }
+}
+
+export function setCustomGroqModel(model: string): void {
+  const clean = model.trim();
+  if (!clean) localStorage.removeItem(GROQ_MODEL_STORAGE);
+  else localStorage.setItem(GROQ_MODEL_STORAGE, clean);
+}
 
 export function getCustomServerUrl(): string {
   try {
@@ -174,6 +204,11 @@ export async function apiFetch<T = unknown>(
 
   if (token) {
     headers.Authorization = `Bearer ${token}`;
+  }
+  const userGroqKey = getCustomGroqKey();
+  if (userGroqKey) {
+    headers['x-groq-api-key'] = userGroqKey;
+    headers['x-groq-model'] = getCustomGroqModel();
   }
 
   // Enforce a 45s timeout so Render free-tier cold starts succeed cleanly without hanging forever

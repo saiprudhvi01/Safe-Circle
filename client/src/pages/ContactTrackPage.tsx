@@ -144,6 +144,74 @@ export const ContactTrackPage: React.FC = () => {
               )}
             </div>
 
+            {/* Shared Telemetry Cards: Voice Transcript, Fall Sensor Output, and Live Volunteer Responder */}
+            <div className="grid md:grid-cols-3 gap-4">
+              <div className="sc-card p-4 space-y-1.5 border-rose-500/30">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-rose-300">
+                  Live Voice Transcript
+                </div>
+                {tracking.voiceTranscript ? (
+                  <p className="text-sm text-rose-100 leading-relaxed">"{tracking.voiceTranscript}"</p>
+                ) : (
+                  <p className="text-xs text-slate-500 italic">No voice transcript captured for this alert.</p>
+                )}
+              </div>
+
+              <div className="sc-card p-4 space-y-1.5 border-amber-500/30">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  Fall Sensor Telemetry
+                </div>
+                {tracking.aiEvents.some((e) => e.eventType === 'FALL') ? (
+                  tracking.aiEvents
+                    .filter((e) => e.eventType === 'FALL')
+                    .slice(0, 2)
+                    .map((ev) => {
+                      const f = (ev.features ?? {}) as Record<string, unknown>;
+                      return (
+                        <div key={ev.id} className="text-xs text-amber-100 space-y-0.5">
+                          <div className="font-semibold">
+                            {ev.classificationLabel} ({Math.round(ev.confidence * 100)}%)
+                          </div>
+                          <div className="font-mono text-[11px] text-amber-200/80">
+                            peakG: {String(f.peakG ?? '—')}g · minG: {String(f.minG ?? '—')}g · stillness: {String(f.postImpactImmobilitySec ?? '—')}s
+                          </div>
+                        </div>
+                      );
+                    })
+                ) : (
+                  <p className="text-xs text-slate-500 italic">No fall event recorded for this alert.</p>
+                )}
+              </div>
+
+              <div className="sc-card p-4 space-y-1.5 border-emerald-500/30">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                  Assigned Volunteer Live Location
+                </div>
+                {tracking.assignedVolunteer ? (
+                  <div className="text-xs text-slate-200 space-y-1">
+                    <div className="font-bold text-white">{tracking.assignedVolunteer.name}</div>
+                    {tracking.assignedVolunteer.phone && (
+                      <div className="font-mono text-sky-300">{tracking.assignedVolunteer.phone}</div>
+                    )}
+                    {tracking.assignedVolunteer.lat && tracking.assignedVolunteer.lng ? (
+                      <a
+                        href={`https://www.google.com/maps?q=${tracking.assignedVolunteer.lat},${tracking.assignedVolunteer.lng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block text-emerald-300 underline font-mono text-[11px]"
+                      >
+                        {tracking.assignedVolunteer.lat.toFixed(5)}, {tracking.assignedVolunteer.lng.toFixed(5)} → Open Maps
+                      </a>
+                    ) : (
+                      <div className="text-slate-400 italic">Waiting for responder GPS update...</div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500 italic">Awaiting verified volunteer acceptance.</p>
+                )}
+              </div>
+            </div>
+
             <div className="grid lg:grid-cols-12 gap-6">
               <div className="lg:col-span-7 sc-card p-5 space-y-3">
                 <h2 className="font-semibold text-slate-100">Live Location Map & Breadcrumb Trail</h2>

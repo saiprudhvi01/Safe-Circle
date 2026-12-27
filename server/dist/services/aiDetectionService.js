@@ -37,7 +37,7 @@ export class AudioDetectionService {
             features: { ...fused.telemetryVector, ...(transcript ? { transcript } : {}), rationale: fused.rationale },
         };
     }
-    async analyzeWithGroq(input) {
+    async analyzeWithGroq(input, override) {
         const profile = input.preset ? AUDIO_CALIBRATION_PROFILES[input.preset] : null;
         const vector = profile
             ? profile.vector
@@ -48,7 +48,7 @@ export class AudioDetectionService {
                 spectralFlux: Math.max(0, Math.min(1, input.spectralFlux ?? 0.2)),
             };
         const transcript = profile?.transcript ?? input.transcript ?? '';
-        const groqResult = transcript ? await groqService.classifyTranscript(transcript, vector) : null;
+        const groqResult = transcript ? await groqService.classifyTranscript(transcript, vector, override) : null;
         const fused = signalFusionEngine.evaluate({
             transcript,
             telemetryVector: vector,
@@ -62,7 +62,7 @@ export class AudioDetectionService {
                 ...fused.telemetryVector,
                 ...(transcript ? { transcript } : {}),
                 rationale: fused.rationale,
-                engine: groqResult ? `groq:${config.ai.groqModel}` : signalFusionEngine.algorithmVersion,
+                engine: groqResult ? `groq:${override?.model?.trim() || config.ai.groqModel}` : signalFusionEngine.algorithmVersion,
             },
         };
     }
@@ -116,9 +116,9 @@ export class FallDetectionService {
 /**
  * Transcribes raw 16 kHz PCM/WAV audio windows via Groq Whisper (primary) or Deepgram Nova-2.
  */
-export async function transcribeAudioChunk(buffer, mimeType = 'audio/wav', language) {
-    if (groqService.isConfigured() && (config.ai.audioProvider === 'groq' || config.ai.audioProvider === 'local-fusion')) {
-        const res = await groqService.transcribeAudioBuffer(buffer, mimeType, { language });
+export async function transcribeAudioChunk(buffer, mimeType = 'audio/wav', language, override) {
+    if (groqService.isConfigured(override) && (config.ai.audioProvider === 'groq' || config.ai.audioProvider === 'local-fusion')) {
+        const res = await groqService.transcribeAudioBuffer(buffer, mimeType, { language, override });
         if (res)
             return { transcript: res.transcript, provider: `groq:${res.model}` };
     }

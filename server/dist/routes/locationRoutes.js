@@ -106,9 +106,14 @@ locationRouter.post('/safe-routes', requireAuth, async (req, res) => {
         res.status(400).json({ error: 'Invalid route request', details: parsed.error.flatten() });
         return;
     }
+    const groqOverride = {
+        apiKey: req.header('x-groq-api-key')?.trim() || undefined,
+        model: req.header('x-groq-model')?.trim() || undefined,
+    };
     const result = await computeSafeRoutes(parsed.data.origin, parsed.data.destination, {
         mode: parsed.data.mode,
         hour: parsed.data.hour,
+        groqOverride,
     });
     res.json(result);
 });

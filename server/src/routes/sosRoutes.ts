@@ -176,6 +176,7 @@ export function buildSosDetail(sosId: string) {
       classificationLabel: ev.classification_label,
       confidence: ev.confidence,
       modelVersion: ev.model_version,
+      features: JSON.parse(String(ev.raw_features_json ?? '{}')),
       isFalseAlarm: Boolean(ev.is_false_alarm),
       createdAt: ev.created_at,
     })),
@@ -237,6 +238,7 @@ sosRouter.get('/track/:shareToken', (req, res) => {
       accuracy: detail.accuracy,
       addressLabel: detail.addressLabel,
       note: detail.note,
+      voiceTranscript: detail.voiceTranscript,
       shareToken: detail.shareToken,
       triggeredAt: detail.triggeredAt,
       resolvedAt: detail.resolvedAt,
@@ -245,6 +247,7 @@ sosRouter.get('/track/:shareToken', (req, res) => {
       assignedVolunteer: detail.assignedVolunteer
         ? {
             name: detail.assignedVolunteer.name,
+            phone: detail.assignedVolunteer.phone,
             lat: detail.assignedVolunteer.lat,
             lng: detail.assignedVolunteer.lng,
             lastLocationAt: detail.assignedVolunteer.lastLocationAt,
@@ -371,6 +374,18 @@ sosRouter.post('/trigger', sosLimiter, (req, res) => {
 
   const transcriptSnippet = data.voiceTranscript?.trim() ?? '';
 
+  // Build Fall Sensor / Kinematics telemetry summary when SOS is linked to a fall event
+  let fallTelemetry = '';
+  if (data.detectionEventId) {
+    const det = db
+      .prepare('SELECT event_type, classification_label, confidence, raw_features_json FROM ai_detection_events WHERE id = ?')
+      .get(data.detectionEventId) as { event_type: string; classification_label: string; confidence: number; raw_features_json: string } | undefined;
+    if (det && det.event_type === 'FALL') {
+      const f = JSON.parse(det.raw_features_json || '{}') as Record<string, unknown>;
+      fallTelemetry = `${det.classification_label} (${Math.round(det.confidence * 100)}%) — peakG: ${f.peakG ?? '—'}g, minG: ${f.minG ?? '—'}g, stillness: ${f.postImpactImmobilitySec ?? '—'}s`;
+    }
+  }
+
   for (const contact of contacts) {
     const contactEmail = String(contact.email ?? '').trim();
     const deliveryChannel: NotificationChannel = contactEmail ? 'EMAIL' : (contact.channel as NotificationChannel);
@@ -385,6 +400,7 @@ sosRouter.post('/trigger', sosLimiter, (req, res) => {
       subject: `EMERGENCY SOS — ${req.user!.fullName} needs help`,
       summary: `EMERGENCY: ${req.user!.fullName} triggered SOS (${data.triggerType.replace(/_/g, ' ')}). Open the live tracking link immediately.`,
       voiceTranscript: transcriptSnippet || undefined,
+      fallTelemetry: fallTelemetry || undefined,
       triggeredAt: now,
       shareToken,
       latitude: data.latitude,

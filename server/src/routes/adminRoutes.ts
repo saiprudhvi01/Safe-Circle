@@ -427,15 +427,22 @@ adminRouter.post('/incidents/:id/summary', async (req, res) => {
     return;
   }
 
-  const groqSummary = await groqService.generateIncidentSummary({
-    triggerType: String(detail.triggerType),
-    sosStatus: String(detail.status),
-    addressLabel: String(detail.addressLabel),
-    severity: String(inc.severity),
-    timelineMessages: detail.timeline.map((t) => `${t.actorRole}: ${t.message}`),
-    aiLabels: detail.aiEvents.map((e) => `${e.classificationLabel} (${Math.round(Number(e.confidence) * 100)}%)`),
-    volunteerName: detail.assignedVolunteer ? String(detail.assignedVolunteer.name) : null,
-  });
+  const groqOverride = {
+    apiKey: req.header('x-groq-api-key')?.trim() || undefined,
+    model: req.header('x-groq-model')?.trim() || undefined,
+  };
+  const groqSummary = await groqService.generateIncidentSummary(
+    {
+      triggerType: String(detail.triggerType),
+      sosStatus: String(detail.status),
+      addressLabel: String(detail.addressLabel),
+      severity: String(inc.severity),
+      timelineMessages: detail.timeline.map((t) => `${t.actorRole}: ${t.message}`),
+      aiLabels: detail.aiEvents.map((e) => `${e.classificationLabel} (${Math.round(Number(e.confidence) * 100)}%)`),
+      volunteerName: detail.assignedVolunteer ? String(detail.assignedVolunteer.name) : null,
+    },
+    groqOverride
+  );
 
   const summary = groqSummary ?? {
     headline: `${inc.severity} — ${String(detail.triggerType).replace(/_/g, ' ')} at ${detail.addressLabel}`,

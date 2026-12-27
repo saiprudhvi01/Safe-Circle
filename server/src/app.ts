@@ -50,6 +50,7 @@ export function createApp() {
         return callback(null, true);
       },
       credentials: true,
+      allowedHeaders: ['Content-Type', 'Authorization', 'x-groq-api-key', 'x-groq-model'],
     })
   );
   app.use(express.json({ limit: '2mb' }));

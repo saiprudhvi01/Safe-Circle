@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck, LogOut, ShieldAlert, Wifi, WifiOff } from 'lucide-react';
+import { Bell, CheckCheck, LogOut, Settings, ShieldAlert, Wifi, WifiOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { triggerAlertCue } from '../lib/alerts';
 import { apiFetch } from '../lib/api';
+import { SettingsModal } from './SettingsModal';
 import { formatRelativeTime } from './StatusBadges';
 
 interface AppNotificationItem {
@@ -38,6 +39,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [notifications, setNotifications] = useState<AppNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -159,12 +161,18 @@ export const AppShell: React.FC<AppShellProps> = ({
               <div className="text-[10px] text-slate-400">{user?.email}</div>
             </div>
 
+            <button onClick={() => setSettingsOpen(true)} title="App Settings (Groq API Key & Server)" className="sc-btn-ghost py-2 px-2.5 rounded-2xl">
+              <Settings className="w-4 h-4" />
+            </button>
+
             <button onClick={handleLogout} title="Sign Out" className="sc-btn-ghost py-2 px-2.5 rounded-2xl">
               <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>
       </header>
+
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       {banner}
 

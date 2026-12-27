@@ -347,6 +347,10 @@ adminRouter.post('/incidents/:id/summary', async (req, res) => {
         res.status(404).json({ error: 'Linked SOS alert not found.' });
         return;
     }
+    const groqOverride = {
+        apiKey: req.header('x-groq-api-key')?.trim() || undefined,
+        model: req.header('x-groq-model')?.trim() || undefined,
+    };
     const groqSummary = await groqService.generateIncidentSummary({
         triggerType: String(detail.triggerType),
         sosStatus: String(detail.status),
@@ -355,7 +359,7 @@ adminRouter.post('/incidents/:id/summary', async (req, res) => {
         timelineMessages: detail.timeline.map((t) => `${t.actorRole}: ${t.message}`),
         aiLabels: detail.aiEvents.map((e) => `${e.classificationLabel} (${Math.round(Number(e.confidence) * 100)}%)`),
         volunteerName: detail.assignedVolunteer ? String(detail.assignedVolunteer.name) : null,
-    });
+    }, groqOverride);
     const summary = groqSummary ?? {
         headline: `${inc.severity} — ${String(detail.triggerType).replace(/_/g, ' ')} at ${detail.addressLabel}`,
         briefing: `Alert status is ${detail.status} with ${detail.timeline.length} logged event(s) and ${detail.deliveries.length} notification delivery record(s).`,

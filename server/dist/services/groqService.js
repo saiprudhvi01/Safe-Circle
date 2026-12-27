@@ -14,17 +14,37 @@ const incidentSummarySchema = z.object({
     briefing: z.string().min(10).max(1200),
     recommendedAction: z.string().min(4).max(500),
 });
-/**
- * Groq-powered intelligence layer supporting structured JSON transcript classification,
- * audio transcription (Whisper), route advisory synthesis, and incident commander briefings.
- * Includes request deduplication, timeouts, and exponential retry backoff.
- */
 class GroqIntelligenceService {
     cache = new Map();
     inFlight = new Map();
     cacheTtlMs = 20_000;
-    isConfigured() {
-        return Boolean(config.ai.groqApiKey);
+    isConfigured(override) {
+        return Boolean(override?.apiKey?.trim() || config.ai.groqApiKey);
+    }
+    resolveKey(override) {
+        return {
+            apiKey: override?.apiKey?.trim() || config.ai.groqApiKey,
+            model: override?.model?.trim() || config.ai.groqModel,
+        };
+    }
+    async verifyKey(apiKey) {
+        const clean = apiKey.trim();
+        if (!clean)
+            return { ok: false, models: [], error: 'API key is required.' };
+        try {
+            const res = await fetch(`${config.ai.groqBaseUrl}/models`, {
+                headers: { Authorization: `Bearer ${clean}` },
+                signal: AbortSignal.timeout(8000),
+            });
+            if (!res.ok)
+                return { ok: false, models: [], error: `Groq rejected key (HTTP ${res.status})` };
+            const json = (await res.json());
+            const models = (json.data ?? []).map((m) => m.id).sort();
+            return { ok: true, models };
+        }
+        catch (err) {
+            return { ok: false, models: [], error: err.message };
+        }
     }
     hashKey(namespace, payload) {
         return `${namespace}:${crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 20)}`;
@@ -49,8 +69,9 @@ class GroqIntelligenceService {
         this.inFlight.set(key, task);
         return task;
     }
-    async executeChatJson(systemPrompt, userPayload, schema) {
-        if (!this.isConfigured())
+    async executeChatJson(systemPrompt, userPayload, schema, override) {
+        const { apiKey, model } = this.resolveKey(override);
+        if (!apiKey)
             return null;
         const maxAttempts = Math.max(1, config.ai.groqMaxRetries + 1);
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -58,11 +79,11 @@ class GroqIntelligenceService {
                 const res = await fetch(`${config.ai.groqBaseUrl}/chat/completions`, {
                     method: 'POST',
                     headers: {
-                        Authorization: `Bearer ${config.ai.groqApiKey}`,
+                        Authorization: `Bearer ${apiKey}`,
                         'Content-Type': 'application/json',
                     },
                     body: JSON.stringify({
-                        model: config.ai.groqModel,
+                        model,
                         temperature: 0.1,
                         response_format: { type: 'json_object' },
                         messages: [
@@ -95,19 +116,20 @@ class GroqIntelligenceService {
         }
         return null;
     }
-    async classifyTranscript(transcript, telemetryVector) {
+    async classifyTranscript(transcript, telemetryVector, override) {
         const clean = transcript.trim();
-        if (!clean || !this.isConfigured())
+        if (!clean || !this.isConfigured(override))
             return null;
-        const key = this.hashKey('transcript', { clean, rms: Math.round(telemetryVector.rmsEnergy * 10) });
+        const key = this.hashKey('transcript', { clean, rms: Math.round(telemetryVector.rmsEnergy * 10), m: this.resolveKey(override).model });
         return this.runWithDedupe(key, () => this.executeChatJson([
             'You are SafeCircle AI, a personal safety audio intelligence classifier.',
             'Evaluate the transcript and acoustic telemetryVector.',
             'Return strict JSON with keys: label ("NORMAL"|"HELP_REQUEST"|"DISTRESS"|"SCREAM"|"EMERGENCY"), confidence (0..1), rationale (concise single sentence).',
-        ].join(' '), { transcript: clean, telemetryVector }, transcriptClassificationSchema));
+        ].join(' '), { transcript: clean, telemetryVector }, transcriptClassificationSchema, override));
     }
     async transcribeAudioBuffer(buffer, mimeType = 'audio/wav', options) {
-        if (!this.isConfigured())
+        const { apiKey } = this.resolveKey(options?.override);
+        if (!apiKey)
             return null;
         const biasPrompt = options?.prompt ??
             'Emergency distress phrases: help me, emergency, save me, stop, someone is following me, call police, danger, SOS, leave me alone, I am hurt, please help.';
@@ -125,7 +147,7 @@ class GroqIntelligenceService {
                 }
                 const res = await fetch(`${config.ai.groqBaseUrl}/audio/transcriptions`, {
                     method: 'POST',
-                    headers: { Authorization: `Bearer ${config.ai.groqApiKey}` },
+                    headers: { Authorization: `Bearer ${apiKey}` },
                     body: form,
                     signal: AbortSignal.timeout(config.ai.groqTimeoutMs + 3000),
                 });
@@ -142,18 +164,18 @@ class GroqIntelligenceService {
         }
         return null;
     }
-    async synthesizeRouteAdvisory(context) {
-        if (!this.isConfigured())
+    async synthesizeRouteAdvisory(context, override) {
+        if (!this.isConfigured(override))
             return null;
         const key = this.hashKey('route-adv', context);
-        const res = await this.runWithDedupe(key, () => this.executeChatJson('You are SafeCircle AI route safety advisor. Return strict JSON: {"advisories": [2 to 3 crisp, actionable pedestrian safety recommendations]}.', context, routeAdvisorySchema));
+        const res = await this.runWithDedupe(key, () => this.executeChatJson('You are SafeCircle AI route safety advisor. Return strict JSON: {"advisories": [2 to 3 crisp, actionable pedestrian safety recommendations]}.', context, routeAdvisorySchema, override));
         return res?.advisories ?? null;
     }
-    async generateIncidentSummary(context) {
-        if (!this.isConfigured())
+    async generateIncidentSummary(context, override) {
+        if (!this.isConfigured(override))
             return null;
         const key = this.hashKey('inc-sum', context);
-        return this.runWithDedupe(key, () => this.executeChatJson('You are SafeCircle AI incident commander analyst. Return ONLY a strict JSON object with these exact camelCase keys: "headline" (concise title under 120 chars), "briefing" (2 concise sentences under 400 chars), and "recommendedAction" (1 concise action under 180 chars).', context, incidentSummarySchema));
+        return this.runWithDedupe(key, () => this.executeChatJson('You are SafeCircle AI incident commander analyst. Return ONLY a strict JSON object with these exact camelCase keys: "headline" (concise title under 120 chars), "briefing" (2 concise sentences under 400 chars), and "recommendedAction" (1 concise action under 180 chars).', context, incidentSummarySchema, override));
     }
 }
 export const groqService = new GroqIntelligenceService();
