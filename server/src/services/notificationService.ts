@@ -114,8 +114,21 @@ function getSmsAdapter(): SmsAdapter {
   return new Msg91SmsAdapter();
 }
 
-export function getEmailTransportMode(): 'brevo-api' | 'resend-api' | 'smtp' | 'none' {
-  const { brevo, resend, smtp } = config.notifications;
+let runtimeGmailRefreshToken = '';
+let cachedGmailAccessToken: { token: string; exp: number } | null = null;
+
+export function setRuntimeGmailRefreshToken(token: string): void {
+  runtimeGmailRefreshToken = token.trim();
+  cachedGmailAccessToken = null;
+}
+
+export function getEffectiveGmailRefreshToken(): string {
+  return runtimeGmailRefreshToken || config.notifications.gmail.refreshToken;
+}
+
+export function getEmailTransportMode(): 'gmail-api' | 'brevo-api' | 'resend-api' | 'smtp' | 'none' {
+  const { gmail, brevo, resend, smtp } = config.notifications;
+  if (gmail.clientId && gmail.clientSecret && getEffectiveGmailRefreshToken()) return 'gmail-api';
   if (brevo.apiKey) return 'brevo-api';
   if (resend.apiKey) return 'resend-api';
   if (smtp.host && smtp.user && smtp.pass) return 'smtp';
@@ -124,6 +137,86 @@ export function getEmailTransportMode(): 'brevo-api' | 'resend-api' | 'smtp' | '
 
 export function isEmailConfigured(): boolean {
   return getEmailTransportMode() !== 'none';
+}
+
+function encodeMimeHeader(value: string): string {
+  return `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+}
+
+function wrapBase64(input: string): string {
+  return Buffer.from(input, 'utf8').toString('base64').match(/.{1,76}/g)?.join('\r\n') ?? '';
+}
+
+async function getGmailAccessToken(): Promise<string> {
+  const { clientId, clientSecret } = config.notifications.gmail;
+  const refreshToken = getEffectiveGmailRefreshToken();
+  if (!clientId || !clientSecret || !refreshToken) {
+    throw new Error('Gmail OAuth2 credentials incomplete (need GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN)');
+  }
+  const now = Math.floor(Date.now() / 1000);
+  if (cachedGmailAccessToken && cachedGmailAccessToken.exp > now + 60) {
+    return cachedGmailAccessToken.token;
+  }
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token',
+    }).toString(),
+  });
+  const json = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string; error_description?: string };
+  if (!res.ok || !json.access_token) {
+    throw new Error(`Gmail OAuth2 token refresh failed: ${json.error_description || json.error || res.status}`);
+  }
+  cachedGmailAccessToken = { token: json.access_token, exp: now + (json.expires_in ?? 3500) };
+  return json.access_token;
+}
+
+async function sendViaGmailApi(to: string, content: { subject: string; text: string; html: string }): Promise<ProviderResult> {
+  const accessToken = await getGmailAccessToken();
+  const sender = parseEmailSender(config.notifications.gmail.senderEmail);
+  const boundary = `safecircle_${crypto.randomBytes(8).toString('hex')}`;
+  const mime = [
+    `From: ${encodeMimeHeader(sender.name)} <${sender.email}>`,
+    `To: ${to}`,
+    `Subject: ${encodeMimeHeader(content.subject)}`,
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    wrapBase64(content.text),
+    '',
+    `--${boundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    wrapBase64(content.html),
+    '',
+    `--${boundary}--`,
+  ].join('\r\n');
+
+  const raw = Buffer.from(mime, 'utf8').toString('base64url');
+  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ raw }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+  if (!res.ok) {
+    const errMsg = json.error?.message || `Gmail API failed (${res.status})`;
+    console.error(`[SafeCircle Gmail API] Failed to send email to ${to}:`, errMsg);
+    throw new Error(`Gmail API error: ${errMsg}`);
+  }
+  return { provider: 'gmail-api', status: 'SENT', externalMessageId: json.id ?? null };
 }
 
 function parseEmailSender(rawFrom: string): { name: string; email: string } {
@@ -204,8 +297,8 @@ function getSmtpTransporter(): Transporter | null {
 }
 
 /**
- * Sends outbound email via HTTPS API first (Brevo REST API / Resend REST API on port 443,
- * compatible with Render Free tier where outbound SMTP ports 25/465/587 are blocked),
+ * Sends outbound email via HTTPS API first (Gmail REST API / Brevo REST API / Resend REST API
+ * on port 443, compatible with Render Free tier where outbound SMTP ports 25/465/587 are blocked),
  * then falls back to SMTP/Nodemailer for local or paid hosts.
  */
 export async function sendAlertEmail(target: NotificationTarget): Promise<ProviderResult> {
@@ -216,7 +309,13 @@ export async function sendAlertEmail(target: NotificationTarget): Promise<Provid
 
   const content = buildSosEmailContent(target);
 
-  // 1. Brevo HTTPS Transactional Email API (Port 443 — works on Render Free tier)
+  // 1. Gmail REST API via Google Cloud OAuth2 (Port 443 — sends directly from your Gmail on Render Free tier)
+  const { gmail } = config.notifications;
+  if (gmail.clientId && gmail.clientSecret && getEffectiveGmailRefreshToken()) {
+    return sendViaGmailApi(to, content);
+  }
+
+  // 2. Brevo HTTPS Transactional Email API (Port 443 — works on Render Free tier)
   const { brevo } = config.notifications;
   if (brevo.apiKey) {
     const sender = parseEmailSender(brevo.from);
@@ -276,7 +375,7 @@ export async function sendAlertEmail(target: NotificationTarget): Promise<Provid
     }
   }
 
-  const missingMsg = 'Email credentials not configured (set BREVO_API_KEY, RESEND_API_KEY, or SMTP_PASS)';
+  const missingMsg = 'Email credentials not configured (set GMAIL_CLIENT_ID/SECRET/REFRESH_TOKEN, BREVO_API_KEY, RESEND_API_KEY, or SMTP_PASS)';
   console.warn(`[SafeCircle Email] Skipping email to ${to}: ${missingMsg}`);
   return { provider: 'email-unconfigured', status: 'FAILED', externalMessageId: null, errorMessage: missingMsg };
 }

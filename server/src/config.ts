@@ -73,6 +73,15 @@ export const config = {
       pass: process.env.SMTP_PASS ?? '',
       from: process.env.EMAIL_FROM ?? process.env.SMTP_USER ?? 'SafeCircle AI <alerts@safecircle.ai>',
     },
+    gmail: {
+      clientId: process.env.GMAIL_CLIENT_ID ?? '',
+      clientSecret: process.env.GMAIL_CLIENT_SECRET ?? '',
+      refreshToken: process.env.GMAIL_REFRESH_TOKEN ?? '',
+      senderEmail: process.env.GMAIL_SENDER_EMAIL ?? process.env.EMAIL_FROM ?? 'SafeCircle AI <saiprudhvibodempudi11@gmail.com>',
+      redirectUri:
+        process.env.GMAIL_REDIRECT_URI ??
+        `${(process.env.RENDER_EXTERNAL_URL || 'http://localhost:4000').replace(/\/$/, '')}/api/auth/gmail/callback`,
+    },
     brevo: {
       apiKey: process.env.BREVO_API_KEY ?? '',
       from: process.env.EMAIL_FROM ?? process.env.SMTP_USER ?? 'SafeCircle AI <alerts@safecircle.ai>',

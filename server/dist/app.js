@@ -9,11 +9,13 @@ import { adminRouter } from './routes/adminRoutes.js';
 import { aiRouter } from './routes/aiRoutes.js';
 import { authRouter } from './routes/authRoutes.js';
 import { fileRouter } from './routes/fileRoutes.js';
+import { gmailAuthRouter } from './routes/gmailAuthRoutes.js';
 import { locationRouter } from './routes/locationRoutes.js';
 import { sosRouter } from './routes/sosRoutes.js';
 import { userRouter } from './routes/userRoutes.js';
 import { volunteerRouter } from './routes/volunteerRoutes.js';
 import { webhookRouter } from './routes/webhookRoutes.js';
+import { getEmailTransportMode } from './services/notificationService.js';
 import { realtimeService } from './services/realtimeService.js';
 export function createApp() {
     const app = express();
@@ -53,11 +55,13 @@ export function createApp() {
         res.json({
             status: 'ok',
             service: 'SafeCircle AI API',
+            emailTransport: getEmailTransportMode(),
             wsConnections: realtimeService.getConnectedCount(),
             timestamp: new Date().toISOString(),
         });
     });
     app.use('/api/auth', authRouter);
+    app.use('/api/auth/gmail', gmailAuthRouter);
     app.use('/api/user', userRouter);
     app.use('/api/sos', sosRouter);
     app.use('/api/ai', aiRouter);

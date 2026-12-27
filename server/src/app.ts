@@ -9,6 +9,7 @@ import { adminRouter } from './routes/adminRoutes.js';
 import { aiRouter } from './routes/aiRoutes.js';
 import { authRouter } from './routes/authRoutes.js';
 import { fileRouter } from './routes/fileRoutes.js';
+import { gmailAuthRouter } from './routes/gmailAuthRoutes.js';
 import { locationRouter } from './routes/locationRoutes.js';
 import { sosRouter } from './routes/sosRoutes.js';
 import { userRouter } from './routes/userRoutes.js';
@@ -68,6 +69,7 @@ export function createApp() {
   });
 
   app.use('/api/auth', authRouter);
+  app.use('/api/auth/gmail', gmailAuthRouter);
   app.use('/api/user', userRouter);
   app.use('/api/sos', sosRouter);
   app.use('/api/ai', aiRouter);
