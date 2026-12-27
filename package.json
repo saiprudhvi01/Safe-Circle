@@ -1,0 +1,17 @@
+{
+  "name": "safecircle-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production-grade Emergency SOS Safety, AI Distress Detection, Volunteer Dispatch, Safe Routing, and Incident Management platform",
+  "scripts": {
+    "install:all": "npm install --prefix server && npm install --prefix client",
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "build": "npm run build --prefix server && npm run build --prefix client",
+    "seed": "npm run seed --prefix server",
+    "test": "npm test --prefix server",
+    "build:apk": "node scripts/build-apk.mjs",
+    "start": "npm run start --prefix server"
+  }
+}

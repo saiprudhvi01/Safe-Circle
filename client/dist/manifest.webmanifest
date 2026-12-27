@@ -1,0 +1,9 @@
+{
+  "name": "SafeCircle AI",
+  "short_name": "SafeCircle",
+  "description": "Emergency SOS Safety, AI Distress Detection, Volunteer Dispatch & Safe Routing",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#060A12",
+  "theme_color": "#F43F5E"
+}
