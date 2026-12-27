@@ -114,9 +114,25 @@ function getSmsAdapter(): SmsAdapter {
   return new Msg91SmsAdapter();
 }
 
+export function getEmailTransportMode(): 'brevo-api' | 'resend-api' | 'smtp' | 'none' {
+  const { brevo, resend, smtp } = config.notifications;
+  if (brevo.apiKey) return 'brevo-api';
+  if (resend.apiKey) return 'resend-api';
+  if (smtp.host && smtp.user && smtp.pass) return 'smtp';
+  return 'none';
+}
+
 export function isEmailConfigured(): boolean {
-  const { smtp, resend } = config.notifications;
-  return Boolean((smtp.host && smtp.user && smtp.pass) || resend.apiKey);
+  return getEmailTransportMode() !== 'none';
+}
+
+function parseEmailSender(rawFrom: string): { name: string; email: string } {
+  const trimmed = rawFrom.trim();
+  const match = trimmed.match(/^(.+?)\s*<([^<>]+@[^<>]+)>$/);
+  if (match) {
+    return { name: match[1].replace(/^["']|["']$/g, '').trim(), email: match[2].trim() };
+  }
+  return { name: 'SafeCircle AI', email: trimmed };
 }
 
 function buildSosEmailContent(target: NotificationTarget): { subject: string; text: string; html: string } {
@@ -179,13 +195,18 @@ function getSmtpTransporter(): Transporter | null {
       port,
       secure,
       auth: { user, pass },
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 10000,
     });
   }
   return smtpTransporter;
 }
 
 /**
- * Sends outbound email from the configured mail account (SMTP/Nodemailer primary, Resend API alternative).
+ * Sends outbound email via HTTPS API first (Brevo REST API / Resend REST API on port 443,
+ * compatible with Render Free tier where outbound SMTP ports 25/465/587 are blocked),
+ * then falls back to SMTP/Nodemailer for local or paid hosts.
  */
 export async function sendAlertEmail(target: NotificationTarget): Promise<ProviderResult> {
   const to = target.recipientEmail?.trim() ?? '';
@@ -194,6 +215,49 @@ export async function sendAlertEmail(target: NotificationTarget): Promise<Provid
   }
 
   const content = buildSosEmailContent(target);
+
+  // 1. Brevo HTTPS Transactional Email API (Port 443 — works on Render Free tier)
+  const { brevo } = config.notifications;
+  if (brevo.apiKey) {
+    const sender = parseEmailSender(brevo.from);
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': brevo.apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender,
+        to: [{ email: to, name: target.recipientLabel }],
+        subject: content.subject,
+        textContent: content.text,
+        htmlContent: content.html,
+      }),
+    });
+    const json = (await res.json().catch(() => ({}))) as { messageId?: string; message?: string; code?: string };
+    if (!res.ok) {
+      const errMsg = json.message || json.code || `Brevo API failed (${res.status})`;
+      console.error(`[SafeCircle Brevo API] Failed to send email to ${to}:`, errMsg);
+      throw new Error(`Brevo API error: ${errMsg}`);
+    }
+    return { provider: 'brevo-api', status: 'SENT', externalMessageId: json.messageId ?? null };
+  }
+
+  // 2. Resend HTTPS API (Port 443 — works on Render Free tier)
+  const { apiKey, from } = config.notifications.resend;
+  if (apiKey) {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from, to: [to], subject: content.subject, text: content.text, html: content.html }),
+    });
+    const json = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
+    if (!res.ok) throw new Error(json.message || `Resend email failed (${res.status})`);
+    return { provider: 'resend', status: 'SENT', externalMessageId: json.id ?? null };
+  }
+
+  // 3. SMTP/Nodemailer (Local dev / paid plans allowing ports 465 or 587)
   const transporter = getSmtpTransporter();
   if (transporter) {
     try {
@@ -212,21 +276,9 @@ export async function sendAlertEmail(target: NotificationTarget): Promise<Provid
     }
   }
 
-  const { apiKey, from } = config.notifications.resend;
-  if (apiKey) {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], subject: content.subject, text: content.text, html: content.html }),
-    });
-    const json = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
-    if (!res.ok) throw new Error(json.message || `Resend email failed (${res.status})`);
-    return { provider: 'resend', status: 'SENT', externalMessageId: json.id ?? null };
-  }
-
-  const missingMsg = 'SMTP credentials (SMTP_PASS) not configured in server/.env';
-  console.warn(`[SafeCircle SMTP] Skipping email to ${to}: ${missingMsg}`);
-  return { provider: 'smtp-unconfigured', status: 'FAILED', externalMessageId: null, errorMessage: missingMsg };
+  const missingMsg = 'Email credentials not configured (set BREVO_API_KEY, RESEND_API_KEY, or SMTP_PASS)';
+  console.warn(`[SafeCircle Email] Skipping email to ${to}: ${missingMsg}`);
+  return { provider: 'email-unconfigured', status: 'FAILED', externalMessageId: null, errorMessage: missingMsg };
 }
 
 let vapidConfigured = false;

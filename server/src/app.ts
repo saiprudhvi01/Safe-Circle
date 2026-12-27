@@ -14,6 +14,7 @@ import { sosRouter } from './routes/sosRoutes.js';
 import { userRouter } from './routes/userRoutes.js';
 import { volunteerRouter } from './routes/volunteerRoutes.js';
 import { webhookRouter } from './routes/webhookRoutes.js';
+import { getEmailTransportMode } from './services/notificationService.js';
 import { realtimeService } from './services/realtimeService.js';
 
 export function createApp() {
@@ -60,6 +61,7 @@ export function createApp() {
     res.json({
       status: 'ok',
       service: 'SafeCircle AI API',
+      emailTransport: getEmailTransportMode(),
       wsConnections: realtimeService.getConnectedCount(),
       timestamp: new Date().toISOString(),
     });

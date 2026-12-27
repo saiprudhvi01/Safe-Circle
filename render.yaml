@@ -27,6 +27,8 @@ services:
         value: whisper-large-v3-turbo
       - key: AUDIO_MODEL_PROVIDER
         value: groq
+      - key: BREVO_API_KEY
+        sync: false
       - key: SMTP_HOST
         value: smtp-relay.brevo.com
       - key: SMTP_PORT
